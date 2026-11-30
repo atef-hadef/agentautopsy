@@ -24,14 +24,17 @@ from agentautopsy.runner import run_episode
 from agentautopsy.trace import Trace
 
 
-def generate(n: int, inject_rate: float = 0.7, seed: int = 0, brain: Any = None) -> Iterator[Trace]:
+def generate(n: int, inject_rate: float = 0.7, seed: int = 0, brain: Any = None,
+             difficulty: str = "easy") -> Iterator[Trace]:
+    """difficulty: "easy", "hard", or "mixed" (half and half)."""
     master = random.Random(seed)
     names = sorted(AGENTS)
     for i in range(n):
         ep_seed = master.randrange(2**32)
         rng = random.Random(ep_seed)
         agent = AGENTS[rng.choice(names)](random.Random(rng.randrange(2**32)))
-        task = agent.sample_task()
+        level = difficulty if difficulty != "mixed" else rng.choice(["easy", "hard"])
+        task = agent.sample_task(level)
         injector = None
         if rng.random() < inject_rate:
             injector = rng.choice(INJECTORS)(rng, agent.typical_tool_calls)
@@ -50,6 +53,14 @@ def summarize(traces: list[Trace]) -> str:
         lines.append(f"{ftype:24} {count:6d} {succ:8.0%} {rec:10.0%} {rev:7d}")
     agents = Counter(t.agent for t in traces)
     lines.append("agents: " + ", ".join(f"{a}={c}" for a, c in sorted(agents.items())))
+    # success per task type, on clean traces only: how hard is each type for this brain?
+    clean = [t for t in traces if not t.labels.injected]
+    if clean:
+        lines.append("")
+        lines.append(f"{'task type (clean only)':24} {'count':>6} {'success':>8}")
+        for ttype, count in sorted(Counter(f"{t.agent}/{t.task_type}" for t in clean).items()):
+            group = [t for t in clean if f"{t.agent}/{t.task_type}" == ttype]
+            lines.append(f"{ttype:24} {count:6d} {sum(t.success for t in group) / count:8.0%}")
     invalid = sum(s.kind == "invalid_output" for t in traces for s in t.steps)
     if invalid:
         lines.append(f"invalid LLM outputs: {invalid}")
@@ -65,6 +76,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--brain", choices=["scripted", "llm"], default="scripted")
     p.add_argument("--model", default=None, help="Groq model id (LLM brain only)")
     p.add_argument("--temperature", type=float, default=0.7)
+    p.add_argument("--difficulty", choices=["easy", "hard", "mixed"], default="easy")
     args = p.parse_args(argv)
 
     brain = None
@@ -79,10 +91,10 @@ def main(argv: list[str] | None = None) -> None:
 
     traces: list[Trace] = []
     try:
-        for t in generate(args.n, args.inject_rate, args.seed, brain=brain):
+        for t in generate(args.n, args.inject_rate, args.seed, brain=brain, difficulty=args.difficulty):
             traces.append(t)
             if brain is not None:  # LLM runs are slow: show progress
-                print(f"  [{len(traces)}/{args.n}] {t.agent:8} {t.labels.failure_type or 'clean':22} "
+                print(f"  [{len(traces)}/{args.n}] {t.agent:8} {t.task_type:14} {t.labels.failure_type or 'clean':22} "
                       f"{'OK' if t.success else 'FAIL'}", file=sys.stderr)
     except LLMError as e:  # e.g. rate limit after all retries: keep what we already have
         print(f"stopped early after {len(traces)} traces: {e}", file=sys.stderr)

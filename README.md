@@ -53,6 +53,27 @@ What the LLM brain does with problems:
 First run (20 traces, `qwen3.8-27b`, inject rate 0.3): the LLM solved **12/12** clean tasks and escaped an injected loop by itself.
 Finding: the tasks are too easy for a 27B model to fail naturally, so harder tasks are on the roadmap.
 
+## Hard tasks
+
+`--difficulty hard` gives each agent 2 task types built around common agent mistakes.
+Each still has ONE checkable answer; the scripted brain solves all of them (tested on 600 runs).
+
+| Agent | Task type | The trap |
+|---|---|---|
+| support | `latest_order` | no order id given; the newest order (by date) is not the last one listed |
+| support | `policy_refund` | must read the refund policy and compute 80% for basic-tier customers |
+| research | `compare` | 2 searches, 2 reads and a subtraction ("how many grams heavier") |
+| research | `updated_price` | the spec sheet price is outdated; a pricing notice has the current one |
+| analyst | `best_region` | no GROUP BY: 5 queries, then the maximum |
+| analyst | `stock` | the obvious `sales` table is wrong; stock is in `inventory` |
+
+**First real run (14 hard traces, `qwen3.8-27b`, no injection):** 2 traces were scored as failures,
+but both were bugs in *our* evaluation, not LLM mistakes:
+1. The LLM wrote `2,022`; we expected `2022`. Fixed: thousands separators are accepted (decimal commas are still a format error).
+2. A "full refund" task for a basic-tier customer contradicted the refund policy, and the LLM followed the policy. Fixed: "full refund" tasks only target plus/pro customers.
+
+After the fixes, the LLM solved **14/14** hard tasks. Lesson: **validate the evaluator before blaming the model.**
+
 ## Run it
 
 ```bash
@@ -70,7 +91,8 @@ python -m agentautopsy.generate --brain llm --n 20 --inject-rate 0.3 --out data/
 
 - [x] Week 1: trace format, 3 agents, failure injection, dataset v0
 - [x] Week 2: real LLM brain (Groq) with retries, invalid-output recording, `needs_review` labels
-- [ ] Harder tasks so LLMs fail naturally; OpenTelemetry import
+- [x] Hard task types (6), evaluator bugs found by the real LLM and fixed
+- [ ] Make a real LLM fail naturally 30-50% of the time; OpenTelemetry import
 - [ ] Weeks 3-4: rule-based + XGBoost baseline for step localization
 - [ ] Weeks 5-6: LLM-judge localizer, statistical evaluation
 - [ ] Week 7: counterfactual replay

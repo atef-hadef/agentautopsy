@@ -57,6 +57,8 @@ class Trace(BaseModel):
     model: str | None = None
     temperature: float | None = None
     task: str
+    task_type: str = "basic"
+    difficulty: Literal["easy", "hard"] = "easy"
     expected_answer: str
     steps: list[Step]
     final_answer: str | None

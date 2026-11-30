@@ -37,6 +37,10 @@ class Task:
     prompt: str
     params: dict[str, Any]  # values written in the prompt: the policy may use them
     expected_answer: str  # hidden from the policy: used only to score the answer
+    kind: str = "basic"  # task type, e.g. "latest_order"; lets us measure failure rate per type
+    difficulty: Literal["easy", "hard"] = "easy"
+    max_steps: int | None = None  # hard tasks need more steps than the agent default
+    check: dict[str, Any] = field(default_factory=dict)  # hidden extra facts for scoring
 
 
 def last_ok(history: list[Step]) -> dict[str, Any]:
@@ -71,8 +75,11 @@ class Agent(ABC):
         """Tool name -> function. Tools raise ToolError on bad input."""
 
     @abstractmethod
-    def sample_task(self) -> Task:
-        """Draw a random task that this agent can solve."""
+    def sample_task(self, difficulty: Literal["easy", "hard"] = "easy") -> Task:
+        """Draw a random task that this agent can solve.
+
+        Hard tasks are built around mistakes real LLM agents often make. Each one still
+        has ONE correct answer, and the scripted policy must always solve it."""
 
     @abstractmethod
     def policy(self, task: Task, history: list[Step]) -> Action:
@@ -91,4 +98,10 @@ class Agent(ABC):
             return False
         exp = re.escape(task.expected_answer.strip().lower())
         # whole-token match: "14" must not match "140" or "14.5"
-        return re.search(rf"(?<![\w.]){exp}(?!\w|\.\d)", answer.lower()) is not None
+        return re.search(rf"(?<![\w.]){exp}(?!\w|\.\d)", normalize_numbers(answer).lower()) is not None
+
+
+def normalize_numbers(text: str) -> str:
+    """'2,022' -> '2022' (thousands separator). '26,42' (decimal comma) is NOT changed:
+    that is a real format error, see the wrong_final_format failure type."""
+    return re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)

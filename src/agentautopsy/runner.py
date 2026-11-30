@@ -49,7 +49,7 @@ def run_episode(
     fired = False
     stop_reason = "max_steps"
 
-    for i in range(agent.max_steps):
+    for i in range(task.max_steps or agent.max_steps):
         last = steps[-1] if steps else None
         if brain.simulate_give_up and last is not None and last.error and rng.random() > agent.recovery_prob:
             action = Action(
@@ -93,6 +93,8 @@ def run_episode(
         model=brain.model,
         temperature=brain.temperature,
         task=task.prompt,
+        task_type=task.kind,
+        difficulty=task.difficulty,
         expected_answer=task.expected_answer,
         steps=steps,
         final_answer=final,
