@@ -22,6 +22,16 @@ def fmt(agg: str, value: float | int | None) -> str:
 class AnalystAgent(Agent):
     name = "analyst"
     typical_tool_calls = 3
+    role = "a data analyst with access to a small database"
+    tool_specs = [
+        {"name": "list_tables", "description": "List the tables in the database.", "args": {}},
+        {"name": "describe_table", "description": "Show the columns and row count of a table.",
+         "args": {"table": "string, table name"}},
+        {"name": "run_query", "description": "Compute an aggregate over the rows that match the filters.",
+         "args": {"table": "string, table name", "column": "string, column to aggregate",
+                  "agg": "string, one of: sum, avg, count, max",
+                  "filters": 'object, column -> exact value, for example {"region": "North"}; {} for all rows'}},
+    ]
 
     def build_env(self) -> None:
         r = self.rng

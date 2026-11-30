@@ -29,13 +29,15 @@ FAILURE_TYPES: tuple[str, ...] = FailureType.__args__  # type: ignore[attr-defin
 
 class Step(BaseModel):
     index: int
-    kind: Literal["tool_call", "final_answer"]
+    # invalid_output = the LLM replied with something that is not a valid action
+    kind: Literal["tool_call", "final_answer", "invalid_output"]
     thought: str = ""
     tool: str | None = None
     args: dict[str, Any] = Field(default_factory=dict)
     observation: Any = None
     error: str | None = None
     answer: str | None = None
+    raw_output: str | None = None  # what the LLM really wrote, kept for invalid outputs
 
 
 class Labels(BaseModel):
@@ -43,12 +45,17 @@ class Labels(BaseModel):
     failure_type: FailureType | None = None
     root_cause_step: int | None = None
     recovered: bool = False  # a failure was injected but the task still succeeded
+    # an LLM failure we did NOT cause: we know it failed, not where. A human must label it.
+    needs_review: bool = False
 
 
 class Trace(BaseModel):
-    schema_version: str = "0.1"
+    schema_version: str = "0.2"
     trace_id: str
     agent: str
+    brain: Literal["scripted", "llm"] = "scripted"
+    model: str | None = None
+    temperature: float | None = None
     task: str
     expected_answer: str
     steps: list[Step]

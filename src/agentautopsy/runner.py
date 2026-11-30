@@ -6,6 +6,7 @@ import random
 from typing import TYPE_CHECKING, Any, Callable
 
 from agentautopsy.agents.base import Action, Agent, Task, ToolError
+from agentautopsy.brains import ScriptedBrain
 from agentautopsy.trace import Labels, Step, Trace
 
 if TYPE_CHECKING:
@@ -15,6 +16,8 @@ if TYPE_CHECKING:
 def execute(action: Action, index: int, tools: dict[str, Callable[..., Any]]) -> Step:
     if action.kind == "final_answer":
         return Step(index=index, kind="final_answer", thought=action.thought, answer=action.answer)
+    if action.kind == "invalid_output":
+        return Step(index=index, kind="invalid_output", raw_output=action.raw_output, error=action.error)
 
     step = Step(index=index, kind="tool_call", thought=action.thought, tool=action.tool, args=dict(action.args))
     fn = tools.get(action.tool or "")
@@ -36,8 +39,10 @@ def run_episode(
     injector: Injector | None = None,
     rng: random.Random | None = None,
     trace_id: str = "",
+    brain: Any = None,
 ) -> Trace:
     rng = rng or random.Random()
+    brain = brain or ScriptedBrain()
     tools = agent.tools()
     steps: list[Step] = []
     labels = Labels(injected=False)
@@ -46,14 +51,14 @@ def run_episode(
 
     for i in range(agent.max_steps):
         last = steps[-1] if steps else None
-        if last is not None and last.error and rng.random() > agent.recovery_prob:
+        if brain.simulate_give_up and last is not None and last.error and rng.random() > agent.recovery_prob:
             action = Action(
                 kind="final_answer",
                 thought="The tool call failed, so I will stop here.",
                 answer=f"I could not complete the task: {last.error}",
             )
         else:
-            action = agent.policy(task, steps)
+            action = brain(agent, task, steps)
 
         if injector is not None:
             if fired:
@@ -74,10 +79,19 @@ def run_episode(
     success = agent.is_correct(task, final)
     if labels.injected and success:
         labels.recovered = True
+    if brain.name == "llm" and not success:
+        # We only know the root cause when WE caused it. If the LLM failed by itself,
+        # or already had problems before our injection, a human must label the trace.
+        before = steps[: labels.root_cause_step] if labels.injected else steps
+        if not labels.injected or any(s.error for s in before):
+            labels.needs_review = True
 
     return Trace(
         trace_id=trace_id,
         agent=agent.name,
+        brain=brain.name,
+        model=brain.model,
+        temperature=brain.temperature,
         task=task.prompt,
         expected_answer=task.expected_answer,
         steps=steps,

@@ -23,11 +23,13 @@ class ToolError(Exception):
 
 @dataclass
 class Action:
-    kind: Literal["tool_call", "final_answer"]
+    kind: Literal["tool_call", "final_answer", "invalid_output"]
     thought: str
     tool: str | None = None
     args: dict[str, Any] = field(default_factory=dict)
     answer: str | None = None
+    raw_output: str | None = None  # only for invalid_output
+    error: str | None = None  # only for invalid_output: why it was rejected
 
 
 @dataclass
@@ -48,6 +50,10 @@ def last_ok(history: list[Step]) -> dict[str, Any]:
 
 class Agent(ABC):
     name: str = "base"
+    # For the LLM brain: who the agent is, and the "user manual" of its tools.
+    # The LLM cannot read our Python code, so this text is all it knows about the tools.
+    role: str = "an assistant"
+    tool_specs: list[dict[str, Any]] = []  # [{"name", "description", "args": {arg: description}}]
     max_steps: int = 8
     typical_tool_calls: int = 2
     recovery_prob: float = 0.5  # after a tool error: chance to retry instead of giving up

@@ -34,6 +34,20 @@ def tokens(text: str) -> set[str]:
 class ResearchAgent(Agent):
     name = "research"
     typical_tool_calls = 2
+    role = "a research assistant who answers questions from the company's product documents"
+    tool_specs = [
+        {"name": "search_docs", "description": "Search documents by keywords. Returns up to 3 results with doc_id and title.",
+         "args": {"query": "string, keywords to search"}},
+        {"name": "read_doc", "description": "Read the full text of one document.",
+         "args": {"doc_id": "string, for example D-001"}},
+    ]
+
+    def is_correct(self, task: Task, answer: str | None) -> bool:
+        # An LLM may write "734 grams" instead of "734 g": we only check the number.
+        if not answer:
+            return False
+        number = re.escape(task.expected_answer.split()[0])
+        return re.search(rf"(?<![\w.]){number}(?!\w|\.\d)", answer) is not None
 
     def build_env(self) -> None:
         r = self.rng

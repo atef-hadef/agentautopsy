@@ -2,7 +2,7 @@
 
 **Find the exact step where an AI agent failed, and why.**
 
-> Status: week 1 of 10. The trace format, 3 test agents, a failure injector and a labeled dataset generator are working.
+> Status: week 2 of 10. Agents can now run on a real LLM (Groq) or on scripted rules, with failure injection and a labeled dataset generator.
 
 Drift monitors tell you *that* your agent got worse. AgentAutopsy tells you *where* it broke:
 
@@ -34,18 +34,43 @@ Failed at step 1 of 3: hallucinated_argument
 
 Some injected traces still succeed (the agent retries or escapes the loop). They are labeled `recovered`. A good detector should not blame them as failures.
 
+## Week 2: a real LLM brain
+
+Every agent has a **brain** that picks the next action. Both brains share one interface,
+`brain(agent, task, history) -> Action`, so nothing else changes:
+
+| Brain | File | Use |
+|---|---|---|
+| `scripted` | `brains.py` -> `agent.policy()` | fast, free, offline; perfect except for injected failures |
+| `llm` | `brains.py` + `llm.py` | a real model on Groq (default `qwen/qwen3.8-27b`); makes real mistakes |
+
+What the LLM brain does with problems:
+- **Invalid reply** (not JSON, missing field, rejected by the API): recorded as an `invalid_output` step with the raw text. The LLM sees the rejection and can fix itself.
+- **Unknown tool / bad arguments**: recorded as a tool error, like any real API.
+- **Rate limit (HTTP 429)**: waits (Groq's `retry-after`, else 1, 2, 4... s) and retries, 5 times max.
+- **A failure we did not inject**: labeled `needs_review`, because we know it failed but not at which step. These get human labels in weeks 3-4.
+
+First run (20 traces, `qwen3.8-27b`, inject rate 0.3): the LLM solved **12/12** clean tasks and escaped an injected loop by itself.
+Finding: the tasks are too easy for a 27B model to fail naturally, so harder tasks are on the roadmap.
+
 ## Run it
 
 ```bash
-pip install -e ".[dev]"          # or: set PYTHONPATH=src
+pip install -e ".[dev]"
+python -m pytest -q                                   # offline, no key needed
+
+# scripted brain
 python -m agentautopsy.generate --n 600 --seed 0 --out data/traces_v0.jsonl
-python -m pytest -q
+
+# LLM brain: put your key in the GROQ_API_KEY environment variable first (never in code)
+python -m agentautopsy.generate --brain llm --n 20 --inject-rate 0.3 --out data/traces_llm_v0.jsonl
 ```
 
 ## Roadmap
 
 - [x] Week 1: trace format, 3 agents, failure injection, dataset v0
-- [ ] Week 2: real LLM policy (same interface) + OpenTelemetry import
+- [x] Week 2: real LLM brain (Groq) with retries, invalid-output recording, `needs_review` labels
+- [ ] Harder tasks so LLMs fail naturally; OpenTelemetry import
 - [ ] Weeks 3-4: rule-based + XGBoost baseline for step localization
 - [ ] Weeks 5-6: LLM-judge localizer, statistical evaluation
 - [ ] Week 7: counterfactual replay

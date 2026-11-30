@@ -20,6 +20,15 @@ def confirmation_code(order_id: str, amount: float) -> str:
 class SupportAgent(Agent):
     name = "support"
     typical_tool_calls = 3
+    role = "a customer support agent for an online shop"
+    tool_specs = [
+        {"name": "lookup_customer", "description": "Find a customer account by email.",
+         "args": {"email": "string, the customer's email address"}},
+        {"name": "get_orders", "description": "List all orders of a customer.",
+         "args": {"customer_id": "string, for example C-1000"}},
+        {"name": "refund_order", "description": "Refund an order. Returns a confirmation code.",
+         "args": {"order_id": "string, for example O-12345", "amount": "number, amount to refund in dollars"}},
+    ]
 
     def build_env(self) -> None:
         r = self.rng
